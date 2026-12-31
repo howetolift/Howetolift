@@ -778,6 +778,33 @@ async function paintPushCard() {
     unsupported: '<span class="muted" style="font-size:0.8rem;">This browser can\'t show alerts. On iPhone use Safari and add the app to your home screen; on Android use Chrome.</span>' }[st];
   box.innerHTML = '<b>🔔 Alerts on this phone</b><div style="margin-top:4px;">' + body + '</div>';
 }
+/* ════════════════════ APPLE HEALTH (steps fill in by themselves via an iPhone Shortcut) ════════════════════ */
+const HEALTH_SHORTCUT = '';   // iCloud link to the shared "Sync my steps" Shortcut (same for every coach)
+let HEALTH_LINK = null;
+async function healthLink() {
+  if (HEALTH_LINK) return HEALTH_LINK;
+  let r = await sb.from('health_links').select('token, last_sync').eq('user_id', ME.id).maybeSingle();
+  if (!r.error && !r.data) { await sb.from('health_links').insert({ user_id: ME.id }); r = await sb.from('health_links').select('token, last_sync').eq('user_id', ME.id).maybeSingle(); }
+  if (r.error || !r.data) return null;
+  HEALTH_LINK = { url: SUPABASE_URL + '/functions/v1/health?t=' + r.data.token, last: r.data.last_sync }; return HEALTH_LINK;
+}
+async function copyHealthLink(btn) {
+  const h = await healthLink(); if (!h) { toast('Apple Health needs the latest update from your coach.'); return; }
+  try { await navigator.clipboard.writeText(h.url); toast('Copied ✓ Now tap “Get the Shortcut”'); if (btn) btn.textContent = '✓ Copied'; }
+  catch (e) { prompt('Copy this link:', h.url); }
+}
+async function paintHealthCard() {
+  const box = $('healthRow'); if (!box) return;
+  const h = await healthLink(); if (!$('healthRow')) return;
+  if (!h) { box.remove(); return; }
+  const when = h.last ? new Date(h.last).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  box.innerHTML = '<b>❤️ Apple Health steps</b><p class="muted" style="font-size:0.78rem;margin:2px 0 10px;">Your iPhone steps fill in here by themselves. One-time setup, about 1 minute. iPhone only.</p>' +
+    (when ? '<p style="font-size:0.8rem;margin:0 0 10px;">✅ Connected · last sync ' + esc(when) + '</p>' : '') +
+    '<button class="btn ghost small block" onclick="copyHealthLink(this)">1️⃣ Copy my Health link</button>' +
+    (HEALTH_SHORTCUT ? '<a class="btn ghost small block" style="margin-top:8px;text-align:center;" href="' + esc(HEALTH_SHORTCUT) + '" target="_blank" rel="noopener">2️⃣ Get the Shortcut → paste your link when it asks</a>'
+      : '<p class="muted" style="font-size:0.78rem;margin:8px 0 0;">2️⃣ Get the “Sync my steps” Shortcut from ' + esc(COACH_NAME) + ' and paste your link when it asks.</p>') +
+    '<details style="margin-top:10px;"><summary class="muted" style="font-size:0.8rem;cursor:pointer;">3️⃣ Make it automatic (every night)</summary><p class="muted" style="font-size:0.78rem;margin-top:6px;line-height:1.5;">Open the <b>Shortcuts</b> app → <b>Automation</b> → <b>+</b> → <b>Time of Day</b> → pick <b>9:00 PM</b>, <b>Daily</b> → <b>Run Immediately</b> → Next → choose <b>Sync my steps</b>. Done — your steps send every night. You can also tap the Shortcut any time.</p></details>';
+}
 async function pushNudge() {
   if (!ME || ME.role === 'coach' || VIEW_AS || !$('homeAlerts')) return;
   try { const t = +localStorage.getItem('coachos_pushask_' + ME.id) || 0; if (Date.now() - t < 14 * 864e5) return; } catch (e) { return; }
@@ -3955,7 +3982,7 @@ function stopSet(quiet) { if (TEMPO) clearInterval(TEMPO.iv); TEMPO = null; if (
 
 /* ════════════════════ ACCOUNT (both) ════════════════════ */
 function renderAccount() {
-  setTimeout(paintPushCard, 0);
+  setTimeout(paintPushCard, 0); setTimeout(paintHealthCard, 0);
   if (VIEW_AS) { $('screen').innerHTML = '<div class="eyebrow">Me</div><h1>Their settings</h1><div class="card soon"><p class="muted">This is where <b>' + esc(VIEW_AS.full_name || 'they') + '</b> pick their app color, language and password. Hidden in preview so nothing changes on their account.</p></div>'; return; }
   $('screen').innerHTML = '<div class="eyebrow">Account</div><h1>' + esc(ME.full_name || 'Your account') + '</h1>' +
     '<div class="card"><label class="f" style="margin-top:0;">Email</label><div style="font-weight:600;word-break:break-all;">' + esc(ME.email) + '</div>' +
@@ -3967,6 +3994,7 @@ function renderAccount() {
     '<p class="muted" style="font-size:0.75rem;margin-top:6px;">At least 8 characters.</p>' +
     '<button class="btn block" style="margin-top:12px;">Change password</button><div class="msg" id="pwMsg"></div></form></div>' +
     '<div class="card" id="pushRow"><b>🔔 Alerts on this phone</b></div>' +
+    (ME.role === 'client' && !VIEW_AS ? '<div class="card" id="healthRow"><b>❤️ Apple Health steps</b></div>' : '') +
     '<div class="card" id="themeRow"><b>🌗 Light or dark</b><p class="muted" style="font-size:0.78rem;margin:2px 0 10px;">Only changes your screen. Auto follows your phone.</p><div class="seg">' +
       [['dark', '🌙 Dark'], ['light', '☀️ Light'], ['auto', '📱 Auto']].map(([k, l]) => '<button type="button" class="' + (myTheme() === k ? 'on' : '') + '" onclick="pickTheme(\'' + k + '\')">' + l + '</button>').join('') + '</div></div>' +
     '<div class="card" id="colorRow"><b>🎨 App color</b><p class="muted" style="font-size:0.78rem;margin:2px 0 10px;">Pick the color you like. Only changes your screen.</p><div class="row" style="flex-wrap:wrap;gap:10px;">' +
