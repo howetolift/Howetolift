@@ -4070,7 +4070,7 @@ async function toggleDayCompleted() {
     await must(sb.from('workout_logs').update({ day_completed: val, completed_at: val ? new Date().toISOString() : null }).eq('id', log.id));
     log.day_completed = val;
     if (val) { MYP.recent.push({ program_day_id: WK.day.id, log_date: WK.date, day_completed: true }); audioDing('done'); endWorkoutMode(); toast(LOG_FOR ? 'Session saved to ' + LOG_FOR_NAME + '\'s history ✓' : 'Day completed 💪 Your coach has been notified.');
-      if (LOG_FOR) offerUseSession(LOG_FOR, LOG_FOR_NAME); else checkMilestone(); }
+      if (LOG_FOR) offerUseSession(LOG_FOR, LOG_FOR_NAME); else { checkMilestone(); sb.functions.invoke('push', { body: { action: 'workout', log_id: log.id, day: dayLabel(WK.day) } }).catch(() => {}); } }
     else MYP.recent = MYP.recent.filter(r => !(r.program_day_id === WK.day.id && r.log_date === WK.date));
     paintWorkout();
   } catch (e) { toast(friendlyErr(e)); b.disabled = false; }
