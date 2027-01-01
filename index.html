@@ -1917,7 +1917,7 @@ function openAddCardio(ds) {
     e.preventDefault(); const b = $('cBtn'); b.disabled = true;
     try {
       await must(sb.from('cardio_logs').insert({ client_id: ME.id, log_date: $('cDate').value, type: $('cType').dataset.v, minutes: +$('cMin').value, notes: $('cNotes').value.trim() }));
-      closeSheet(); toast('Cardio saved ✓'); refreshCalIfOpen(); if (TAB === 'home') renderClientHome();
+      closeSheet(); toast('Cardio saved ✓'); refreshCalIfOpen(); if (TAB === 'home') renderClientHome(); if (TAB === 'program') paintCardioCard();
     } catch (err) { $('cMsg').textContent = friendlyErr(err); b.disabled = false; }
   });
 }
@@ -2531,7 +2531,8 @@ async function copyProgram(pid, opts) {
   const np = await must(sb.from('programs').insert({
     name: opts.name || P.name, days_per_week: P.days_per_week, is_template: !opts.client_id, client_id: opts.client_id || null,
     copied_from: P.id, start_date: opts.client_id ? todayStr() : null, is_active: true, notes: P.notes,
-    ...(hasCol(P, 'guide') ? { guide: P.guide, cardio_notes: P.cardio_notes, nutrition_notes: P.nutrition_notes, recovery_notes: P.recovery_notes, habits: P.habits } : {})
+    ...(hasCol(P, 'guide') ? { guide: P.guide, cardio_notes: P.cardio_notes, nutrition_notes: P.nutrition_notes, recovery_notes: P.recovery_notes, habits: P.habits } : {}),
+    ...(hasCol(P, 'cardio_sessions') ? { cardio_sessions: P.cardio_sessions, cardio_minutes: P.cardio_minutes } : {})
   }).select('id').single());
   const phaseMap = {}, dayMap = {};
   if (src.phases.length) {
@@ -2774,7 +2775,7 @@ function paintEditor() {
     '<div class="eyebrow">' + (P.is_template ? 'Template' : 'Program for ' + esc(cl ? (cl.full_name || cl.email) : 'client')) + ' · ' + P.days_per_week + '-day</div>' +
     '<div class="row"><h1 class="grow" style="margin-bottom:6px;">' + esc(P.name) + '</h1><button class="btn ghost small" onclick="renameProgram()">Rename</button></div>' +
     (P.is_template ? '<div class="row" style="margin-bottom:10px;"><button class="btn small grow" onclick="openAssign(' + P.id + ')">Assign to client</button><button class="btn ghost small grow" onclick="dupTemplate(' + P.id + ', this)">Copy</button></div>' : '') +
-    '<div class="row" style="margin-bottom:10px;"><button class="btn ghost small grow" onclick="editGuide()">📋 Guide & habits</button><button class="btn ghost small grow" onclick="printProgram(PE)">🖨️ Print</button></div>' +
+    '<div class="row" style="margin-bottom:10px;"><button class="btn ghost small grow" onclick="editCardio()">🏃 Cardio</button><button class="btn ghost small grow" onclick="editGuide()">📋 Guide</button><button class="btn ghost small grow" onclick="printProgram(PE)">🖨️ Print</button></div>' +
     '<div class="phases">' + PE.phases.map(p => '<button class="' + (p.id === PE_PHASE ? 'on' : '') + '" onclick="PE_PHASE=' + p.id + ';paintEditor()">' + esc(p.name || 'Phase ' + p.phase_number) + '</button>').join('') +
       '<button onclick="addPhase()">+ Phase</button></div>' +
     (phase ? '<div class="card"><div class="row"><div class="grow"><b>' + esc(phase.name) + '</b><div class="muted" style="font-size:0.78rem;">' + phase.weeks + ' weeks' + (phase.notes ? ' · ' + esc(phase.notes) : '') + '</div></div><button class="btn ghost small" onclick="editPhase()">Edit</button></div></div>' +
@@ -3644,6 +3645,20 @@ function editGuide() {
     catch (e) { $('gdMsg').textContent = /guide|habits|notes/.test(e.message) ? 'Run the latest database script in Supabase first.' : friendlyErr(e); }
   };
 }
+function editCardio() {
+  const P = PE.program, ok = hasCol(P, 'cardio_sessions');
+  openSheet('<div class="eyebrow" style="color:var(--blue)">🏃 Cardio</div><h2 style="margin-top:4px;">' + esc(P.name) + '</h2><p class="muted" style="font-size:0.78rem;">Shows under the client\'s Program with a weekly progress bar and a one-tap log button.</p>' +
+    '<div class="row" style="gap:8px;"><label class="grow"><span class="f">Sessions per week</span><select class="in" id="cdS">' + [0, 1, 2, 3, 4, 5, 6, 7].map(n => '<option value="' + n + '"' + ((+P.cardio_sessions || 0) === n ? ' selected' : '') + '>' + (n ? n + '× a week' : 'No target') + '</option>').join('') + '</select></label>' +
+    '<label style="width:120px;"><span class="f">Minutes each</span><input class="in" id="cdM" type="number" min="0" max="180" step="5" value="' + (P.cardio_minutes ?? '') + '" placeholder="30"/></label></div>' +
+    '<label class="f" for="cdP">Cardio plan (what to do)</label><textarea class="in" id="cdP" rows="6" placeholder="e.g.&#10;- Incline walk 12% at 3.0 mph&#10;- Keep it easy: you can still talk&#10;- Stairmaster on Saturdays">' + esc(P.cardio_notes || '') + '</textarea>' +
+    '<button class="btn block" style="margin-top:14px;" id="cdSave">Save cardio</button><div class="msg err" id="cdMsg"></div>');
+  $('cdSave').onclick = async () => {
+    const row = { cardio_notes: $('cdP').value.trim() };
+    if (ok) Object.assign(row, { cardio_sessions: +$('cdS').value || null, cardio_minutes: $('cdM').value === '' ? null : Math.round(+$('cdM').value) });
+    try { await must(sb.from('programs').update(row).eq('id', P.id)); closeSheet(); toast(ok ? 'Cardio saved ✓' : 'Plan saved ✓ (weekly target needs the latest database update)'); reloadEditor(); }
+    catch (e) { $('cdMsg').textContent = /cardio/.test(e.message) ? 'Run the latest database update in Supabase first.' : friendlyErr(e); }
+  };
+}
 function editFinisher(dayId) {
   const d = PE.days.find(x => x.id === dayId), f = d.finisher || { name: '', rounds: 5, on: 30, off: 30 };
   openSheet('<div class="eyebrow">🔥 Finisher</div><h2 style="margin-top:4px;">' + esc(dayLabel(d)) + '</h2><p class="muted" style="font-size:0.78rem;">A short interval burst at the end of the workout. Clients get a one-tap timer.</p>' +
@@ -3897,7 +3912,24 @@ function paintMyProgram() {
       return '<button class="card li day-btn' + (done ? ' done' : '') + (up ? ' next' : '') + '" onclick="openWorkout(' + d.id + ')"><div class="row"><b class="grow">' + (d.kind === 'hiit' ? '⚡ ' : '🏋️ ') +
         (d.kind === 'hiit' ? esc(d.title || 'HIIT') : 'Day ' + d.day_number + (d.title && d.title !== 'Day ' + d.day_number ? ' · ' + esc(d.title) : '')) + '</b>' + (done ? '<span class="chip on">✓ This week</span>' : up ? '<span class="chip up">Up next</span>' : '') + '</div>' +
         '<span class="muted">' + (d.kind === 'hiit' ? 'HIIT workout' : n + ' exercises' + (d.finisher ? ' + finisher' : '')) + '</span></button>';
-    }).join('') + '<p class="muted" style="font-size:0.75rem;margin-top:8px;">✓ = completed in the last 7 days. Missed a day? Just do the next one — slide, don\'t skip.</p>';
+    }).join('') + '<p class="muted" style="font-size:0.75rem;margin-top:8px;">✓ = completed in the last 7 days. Missed a day? Just do the next one — slide, don\'t skip.</p>' +
+    '<div id="cardioCard"></div>';
+  paintCardioCard();
+}
+/* ── 🏃 Cardio under the program: the coach's weekly target + plan, this week's progress, one-tap log ── */
+async function paintCardioCard() {
+  const box = $('cardioCard'); if (!box || !MYP) return;
+  const P = MYP.program, goal = +P.cardio_sessions || 0, mins = +P.cardio_minutes || 0, plan = String(P.cardio_notes || '').trim();
+  const r = await sb.from('cardio_logs').select('log_date, minutes, type').eq('client_id', WHO()).gte('log_date', weekStart(todayStr()));
+  if (!$('cardioCard')) return;
+  const rows = r.error ? [] : r.data, done = rows.length, total = rows.reduce((a, x) => a + (x.minutes || 0), 0);
+  const dots = goal ? '<div class="row" style="gap:6px;margin:8px 0 2px;">' + Array.from({ length: goal }, (_, i) => '<span style="flex:1;height:10px;border-radius:6px;background:' + (i < done ? 'var(--green)' : 'var(--line)') + ';"></span>').join('') + '</div>' : '';
+  box.innerHTML = '<div class="card" style="margin-top:14px;"><div class="row"><b class="grow" style="font-size:1.05rem;">🏃 Cardio</b>' + (goal && done >= goal ? '<span class="chip on">✓ Done this week</span>' : '') + '</div>' +
+    (goal ? '<div class="muted" style="font-size:0.85rem;margin-top:2px;">Goal: <b style="color:var(--white)">' + goal + '× a week' + (mins ? ' · ' + mins + ' min each' : '') + '</b></div>' + dots +
+      '<div class="muted" style="font-size:0.75rem;">' + Math.min(done, goal) + ' of ' + goal + ' this week · ' + total + ' min total</div>'
+      : '<div class="muted" style="font-size:0.82rem;margin-top:2px;">' + (done ? done + ' session' + (done > 1 ? 's' : '') + ' this week · ' + total + ' min' : 'Walks, bike, stairs: every bit counts.') + '</div>') +
+    (plan ? '<details style="margin-top:8px;"><summary class="muted" style="font-size:0.8rem;cursor:pointer;">📋 Your cardio plan from ' + esc(COACH_NAME) + '</summary><div class="md" style="font-size:0.85rem;margin-top:6px;">' + mdText(plan) + '</div></details>' : '') +
+    (VIEW_AS ? '' : '<button class="btn block" style="margin-top:10px;" onclick="openAddCardio()">+ Log cardio</button>') + '</div>';
 }
 /* ── body stats: private, never pushed in anyone's face. Only wins get shown, as a celebration. ── */
 const BODY_GOALS = [['lose', 'Lose fat'], ['build', 'Build muscle'], ['maintain', 'Maintain'], ['scale', 'Not about the scale']];
